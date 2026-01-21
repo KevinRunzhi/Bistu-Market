@@ -1,0 +1,744 @@
+openapi: 3.0.3
+info:
+  title: Campus Marketplace API
+  description: REST API for campus second-hand marketplace
+  version: 1.0.0
+  contact:
+    name: Bistu-Market Team
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+  - url: https://your-domain.com
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User registration and login
+  - name: Items
+    description: Browse and search marketplace items
+  - name: My Items
+    description: Manage own listings (seller only)
+  - name: Upload
+    description: Image upload
+  - name: Admin
+    description: Administrative operations (admin only)
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a new user
+      description: Create a new user account with student ID and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentNo, password]
+              properties:
+                studentNo:
+                  type: string
+                  maxLength: 50
+                  description: Unique student ID
+                  example: "2021001"
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 100
+                  description: User password
+                  example: "securePassword123"
+                nickname:
+                  type: string
+                  maxLength: 100
+                  description: Optional display name
+                  example: "Alice"
+      responses:
+        '201':
+          description: User created successfully
+          headers:
+            Set-Cookie:
+              description: JWT token in HttpOnly cookie
+              schema:
+                type: string
+                example: "token=eyJhbG...; Path=/; HttpOnly; Secure; SameSite=Strict"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Student ID already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Login with student ID and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentNo, password]
+              properties:
+                studentNo:
+                  type: string
+                  example: "2021001"
+                password:
+                  type: string
+                  example: "securePassword123"
+      responses:
+        '200':
+          description: Login successful
+          headers:
+            Set-Cookie:
+              description: JWT token in HttpOnly cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: Validation error
+        '401':
+          description: Invalid credentials
+
+  /api/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Logout current user
+      responses:
+        '200':
+          description: Logout successful
+          headers:
+            Set-Cookie:
+              description: Clear token cookie
+              schema:
+                type: string
+                example: "token=; Path=/; HttpOnly; Max-Age=0"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current authenticated user
+      responses:
+        '200':
+          description: Current user info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '401':
+          description: Not authenticated
+
+  /api/items:
+    get:
+      tags: [Items]
+      summary: List items (public feed)
+      description: Get paginated list of active items with optional search, filter, and sort
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            description: Page number (offset-based)
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            description: Cursor for cursor-based pagination
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/ItemCategory'
+        - name: search
+          in: query
+          schema:
+            type: string
+            description: Search by title keyword
+        - name: sort
+          in: query
+          schema:
+            $ref: '#/components/schemas/ItemSortOption'
+            default: newest
+      responses:
+        '200':
+          description: Item list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ItemCard'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+
+  /api/items/{id}:
+    get:
+      tags: [Items]
+      summary: Get item details
+      description: Get full item details with images and seller info (requires login)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Item details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '401':
+          description: Login required
+        '404':
+          description: Item not found
+
+  /api/my-items:
+    get:
+      tags: [My Items]
+      summary: Get current user's items
+      description: List all items posted by current user across all statuses
+      responses:
+        '200':
+          description: User's items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Item'
+        '401':
+          description: Not authenticated
+
+  /api/my-items/{id}:
+    patch:
+      tags: [My Items]
+      summary: Update item
+      description: Update an item (only seller can update their own items)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateItemRequest'
+      responses:
+        '200':
+          description: Item updated
+        '400':
+          description: Validation error
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized (not seller)
+        '404':
+          description: Item not found
+
+  /api/my-items/{id}/mark-sold:
+    post:
+      tags: [My Items]
+      summary: Mark item as sold
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Item marked as sold
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized
+        '404':
+          description: Item not found
+
+  /api/my-items/{id}/remove:
+    post:
+      tags: [My Items]
+      summary: Remove item
+      description: Seller removes their own item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Item removed
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized
+        '404':
+          description: Item not found
+
+  /api/upload:
+    post:
+      tags: [Upload]
+      summary: Upload image
+      description: Upload an image file (requires authentication)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Image file (jpg, jpeg, png, webp, max 5MB)
+      responses:
+        '200':
+          description: Image uploaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    example: "https://cdn.example.com/abc123.jpg"
+        '400':
+          description: Invalid file type or size
+        '401':
+          description: Not authenticated
+
+  /api/admin/items:
+    get:
+      tags: [Admin]
+      summary: List all items (admin)
+      description: Get all items across all statuses with seller info
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ItemStatus'
+        - name: sellerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Item list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Item'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized (not admin)
+
+  /api/admin/items/{id}/remove:
+    post:
+      tags: [Admin]
+      summary: Admin remove item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  example: "Violates posting policies"
+      responses:
+        '200':
+          description: Item removed
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized
+        '404':
+          description: Item not found
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: List all users (admin)
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: search
+          in: query
+          schema:
+            type: string
+            description: Search by student_no or nickname
+      responses:
+        '200':
+          description: User list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminUser'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized
+
+  /api/admin/users/{id}:
+    delete:
+      tags: [Admin]
+      summary: Delete user (admin)
+      description: Soft delete user and mark all their items as ADMIN_REMOVED
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: User deleted
+        '401':
+          description: Not authenticated
+        '403':
+          description: Not authorized
+        '404':
+          description: User not found
+
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        studentNo:
+          type: string
+        nickname:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum: [USER, ADMIN]
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, studentNo, role, createdAt]
+
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            deletedAt:
+              type: string
+              format: date-time
+              nullable: true
+
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Validation failed"
+        details:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          example:
+            title: ["Title is required"]
+            price: ["Price must be positive"]
+
+    PaginationMeta:
+      type: object
+      properties:
+        hasPrevPage:
+          type: boolean
+        hasNextPage:
+          type: boolean
+        currentPage:
+          type: integer
+          nullable: true
+        totalPages:
+          type: integer
+          nullable: true
+        nextCursor:
+          type: string
+          nullable: true
+
+    ItemCategory:
+      type: string
+      enum: [TEXTBOOKS, DIGITAL, DAILY, CLOTHING, ELECTRONICS, SPORTS, HOBBY, OTHER]
+      x-enum-labels:
+        TEXTBOOKS: 教材书籍
+        DIGITAL: 数码产品
+        DAILY: 日用百货
+        CLOTHING: 服装配饰
+        ELECTRONICS: 电子产品
+        SPORTS: 运动户外
+        HOBBY: 爱好收藏
+        OTHER: 其他
+
+    ItemCondition:
+      type: string
+      enum: [NEW, LIKE_NEW, GOOD, FAIR]
+      x-enum-labels:
+        NEW: 全新
+        LIKE_NEW: 九成新
+        GOOD: 八成新
+        FAIR: 七成新及以下
+
+    ItemStatus:
+      type: string
+      enum: [ACTIVE, SOLD, REMOVED, ADMIN_REMOVED]
+      x-enum-labels:
+        ACTIVE: 在售
+        SOLD: 已售
+        REMOVED: 已下架
+        ADMIN_REMOVED: 管理员下架
+
+    ItemSortOption:
+      type: string
+      enum: [newest, price_asc, price_desc, views]
+
+    ContactType:
+      type: string
+      enum: [PHONE, WECHAT, BOTH]
+
+    ItemImage:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+        sortOrder:
+          type: integer
+      required: [id, url, sortOrder]
+
+    Item:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sellerId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        price:
+          type: number
+          format: decimal
+        category:
+          $ref: '#/components/schemas/ItemCategory'
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        description:
+          type: string
+        negotiable:
+          type: boolean
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        viewCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        seller:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            nickname:
+              type: string
+              nullable: true
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemImage'
+        contactPhone:
+          type: string
+          nullable: true
+        contactWechat:
+          type: string
+          nullable: true
+      required: [id, sellerId, title, price, category, condition, description, negotiable, status, viewCount, createdAt, updatedAt, seller, images]
+
+    ItemCard:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        price:
+          type: number
+          format: decimal
+        category:
+          $ref: '#/components/schemas/ItemCategory'
+        status:
+          $ref: '#/components/schemas/ItemStatus'
+        viewCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        thumbnail:
+          type: string
+          format: uri
+          nullable: true
+      required: [id, title, price, category, status, viewCount, createdAt, thumbnail]
+
+    UpdateItemRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 200
+        price:
+          type: number
+          minimum: 0
+        category:
+          $ref: '#/components/schemas/ItemCategory'
+        condition:
+          $ref: '#/components/schemas/ItemCondition'
+        description:
+          type: string
+          minLength: 10
+          maxLength: 5000
+        negotiable:
+          type: boolean
+        contactType:
+          $ref: '#/components/schemas/ContactType'
+        contactPhone:
+          type: string
+          maxLength: 20
+        contactWechat:
+          type: string
+          maxLength: 50
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+          minItems: 1
+          maxItems: 9
+
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: token
+      description: JWT token stored in HttpOnly cookie
+
+security:
+  - cookieAuth: []

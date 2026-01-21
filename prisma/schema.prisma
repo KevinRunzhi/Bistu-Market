@@ -1,0 +1,147 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// User Model
+// ============================================================================
+
+model User {
+  id           String   @id @default(uuid())
+  studentNo    String   @unique @map("student_no")
+  passwordHash String   @map("password_hash")
+  nickname     String?
+  role         UserRole @default(USER)
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  items         Item[]       @relation("SellerItems")
+  adminActions  AdminAction[] @relation("AdminActions")
+
+  @@index([studentNo])
+  @@map("users")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// ============================================================================
+// Item Model
+// ============================================================================
+
+model Item {
+  id            String      @id @default(uuid())
+  sellerId      String      @map("seller_id")
+  title         String
+  price         Decimal     @db.Decimal(10, 2)
+  category      ItemCategory
+  condition     ItemCondition
+  description   String      @db.Text
+  negotiable    Boolean     @default(false)
+  contactPhone  String?     @map("contact_phone")
+  contactWechat String?     @map("contact_wechat")
+  status        ItemStatus  @default(ACTIVE)
+  viewCount     Int         @default(0) @map("view_count")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  seller       User        @relation("SellerItems", fields: [sellerId], references: [id], onDelete: Cascade)
+  images       ItemImage[] @relation("ItemImages")
+  adminActions AdminAction[] @relation("ItemActions")
+
+  @@index([sellerId])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@index([viewCount(sort: Desc)])
+  @@index([price])
+  @@map("items")
+}
+
+enum ItemCategory {
+  TEXTBOOKS       // 教材书籍
+  DIGITAL         // 数码产品
+  DAILY           // 日用百货
+  CLOTHING        // 服��配饰
+  ELECTRONICS     // 电子产品
+  SPORTS          // 运动户外
+  HOBBY           // 爱好收藏
+  OTHER           // 其他
+}
+
+enum ItemCondition {
+  NEW         // 全新
+  LIKE_NEW    // 九成新
+  GOOD        // 八成新
+  FAIR        // 七成新及以下
+}
+
+enum ItemStatus {
+  ACTIVE         // 在售
+  SOLD           // 已售
+  REMOVED        // 已下架
+  ADMIN_REMOVED  // 管理员下架
+}
+
+// ============================================================================
+// Item Image Model
+// ============================================================================
+
+model ItemImage {
+  id        String   @id @default(uuid())
+  itemId    String   @map("item_id")
+  url       String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  item Item @relation("ItemImages", fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([sortOrder])
+  @@map("item_images")
+}
+
+// ============================================================================
+// Admin Action Model (Audit Log)
+// ============================================================================
+
+model AdminAction {
+  id         String          @id @default(uuid())
+  adminId    String          @map("admin_id")
+  targetType AdminTargetType @map("target_type")
+  targetId   String          @map("target_id")
+  action     AdminActionType
+  reason     String?         @db.Text
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  // Relations
+  admin User @relation("AdminActions", fields: [adminId], references: [id], onDelete: Cascade)
+  item  Item? @relation("ItemActions", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([targetType, targetId])
+  @@index([createdAt(sort: Desc)])
+  @@map("admin_actions")
+}
+
+enum AdminTargetType {
+  ITEM
+  USER
+}
+
+enum AdminActionType {
+  REMOVE_ITEM
+  DELETE_USER
+}

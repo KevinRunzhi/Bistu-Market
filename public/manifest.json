@@ -1,0 +1,20 @@
+{
+  "name": "Bistu Market - 校园二手交易平台",
+  "short_name": "Bistu Market",
+  "description": "专为校园打造的二手物品交易平台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["shopping", "education"],
+  "lang": "zh-CN"
+}
